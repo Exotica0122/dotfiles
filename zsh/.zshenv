@@ -65,3 +65,5 @@ export PATH="$PNPM_HOME:$PATH"
 export PATH="$PATH:$HOME/.config/emacs/bin"
 # rust (optional)
 [[ -f "$HOME/.cargo/env" ]] && . "$HOME/.cargo/env"
+# Machine-local extras (e.g. work-only env); ignored when absent
+[[ -f ~/.config/work/env.zsh ]] && . ~/.config/work/env.zsh

@@ -121,3 +121,4 @@ fi
 if _is_macos && [[ -d /Applications/Docker.app/Contents/Resources/bin ]]; then
   export PATH="$PATH:/Applications/Docker.app/Contents/Resources/bin"
 fi
+export PATH="$HOME/bin:$PATH"
