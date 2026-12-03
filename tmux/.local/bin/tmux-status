@@ -6,20 +6,15 @@ set -u
 dir=${1:-$HOME}
 sep="#[fg=white]│#[default]"
 
-branch=$(cd "$dir" 2>/dev/null && git branch --show-current 2>/dev/null)
+branch=$(cd "$dir" 2>/dev/null && git status --porcelain=v2 --branch 2>/dev/null | awk '
+  /^# branch.head / { b = length($3) > 30 ? substr($3, 1, 29) "…" : $3 } /^# branch.ab / { a = substr($3, 2) + 0; z = substr($4, 2) + 0 }
+  !/^#/ { d = "*" }
+  END { if (b) printf "%s%s%s%s", b, d, a ? " ↑" a : "", z ? " ↓" z : "" }')
 
-# Load average is a share of the cores, not a sampled percentage, so it can
-# exceed 100 when work is queued.
-if [ "$(uname)" = Darwin ]; then
-  set -- $(sysctl -n vm.loadavg)        # { 1m 5m 15m }
-  load=$2
-  cores=$(sysctl -n hw.ncpu)
-else
-  load=$(cut -d' ' -f1 /proc/loadavg)
-  cores=$(nproc)
-fi
-cpu=$(awk -v l="$load" -v c="$cores" 'BEGIN { printf "%d", (l / c) * 100 }')
-if [ "$cpu" -ge 100 ]; then cpu_c=red
+# Sum of per-process %CPU (one core = 100) over all cores; ps is cheap, top -l would sample.
+if [ "$(uname)" = Darwin ]; then cores=$(sysctl -n hw.ncpu); else cores=$(nproc); fi
+cpu=$(ps -A -o %cpu= | awk -v c="$cores" '{ s += $1 } END { printf "%d", s / c }')
+if [ "$cpu" -ge 85 ]; then cpu_c=red
 elif [ "$cpu" -ge 60 ]; then cpu_c=yellow
 else cpu_c=green
 fi
@@ -27,11 +22,14 @@ fi
 # "Used" means unavailable to a new process, not resident: MemAvailable already
 # discounts the reclaimable page cache, which is what memory_pressure reports too.
 if [ "$(uname)" = Darwin ]; then
-  mem=$(memory_pressure 2>/dev/null | awk '/free percentage/ { gsub("%", "", $NF); print 100 - $NF }')
+  set -- $(memory_pressure 2>/dev/null | awk '/free percentage/ { gsub("%", "", $NF); print 100 - $NF }') \
+         $(( $(sysctl -n hw.memsize) / 1024 ))
 else
-  mem=$(awk '/^MemTotal:/ { t = $2 } /^MemAvailable:/ { a = $2 }
-             END { if (t) printf "%d", (1 - a / t) * 100 }' /proc/meminfo 2>/dev/null)
+  set -- $(awk '/^MemTotal:/ { t = $2 } /^MemAvailable:/ { a = $2 }
+               END { if (t) printf "%d %d", (1 - a / t) * 100, t }' /proc/meminfo 2>/dev/null)
 fi
+mem=${1-} mem_size=""
+[ -n "$mem" ] && mem_size=$(awk -v p="$1" -v t="$2" 'BEGIN { printf "%.1f/%dG", p * t / 100 / 1048576, t / 1048576 + 0.5 }')
 if [ -z "$mem" ]; then mem=??; mem_c=white
 elif [ "$mem" -ge 90 ]; then mem_c=red
 elif [ "$mem" -ge 75 ]; then mem_c=yellow
@@ -78,6 +76,6 @@ fi
 
 [ -n "$branch" ] && printf '#[fg=cyan]%s#[default] %s ' "$branch" "$sep"
 printf '#[fg=%s]cpu %s%%#[default] %s ' "$cpu_c" "$cpu" "$sep"
-printf '#[fg=%s]mem %s%%#[default] %s ' "$mem_c" "$mem" "$sep"
+printf '#[fg=%s]mem %s#[default] %s ' "$mem_c" "${mem_size:-??}" "$sep"
 [ -n "$batt" ] && printf '#[fg=%s]bat %s%%%s#[default] %s ' "$batt_c" "$batt" "$ac" "$sep"
 exit 0
